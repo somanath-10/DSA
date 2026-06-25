@@ -5,6 +5,8 @@ import { Dashboard } from './components/Dashboard';
 import { Filters } from './components/Filters';
 import { QuestionTable } from './components/QuestionTable';
 import { GroupedViews } from './components/GroupedViews';
+import { Auth } from './components/Auth';
+import { QuestionDetailModal } from './components/QuestionDetailModal';
 import './styles.css';
 
 const defaultFilters = {
@@ -12,7 +14,6 @@ const defaultFilters = {
   difficulty: '',
   company: '',
   topic: '',
-  window: '',
   status: '',
   priority: '',
   sort: 'title',
@@ -22,6 +23,7 @@ const defaultFilters = {
 };
 
 export default function App() {
+  const [userId, setUserId] = useState(() => localStorage.getItem('userId'));
   const [activeTab, setActiveTab] = useState('dashboard');
   const [meta, setMeta] = useState(null);
   const [filters, setFilters] = useState(defaultFilters);
@@ -29,6 +31,11 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [toast, setToast] = useState('');
+  const [showResetModal, setShowResetModal] = useState(false);
+
+  // New state for detail modal
+  const [selectedQuestion, setSelectedQuestion] = useState(null);
+  const [activityData, setActivityData] = useState([]);
 
   const queryFilters = filters;
 
@@ -36,9 +43,14 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const [metaResult, questionResult] = await Promise.all([api.meta(), api.questions(queryFilters)]);
+      const [metaResult, questionResult, activityResult] = await Promise.all([
+        api.meta(),
+        api.questions(queryFilters),
+        api.activity()
+      ]);
       setMeta(metaResult);
       setQuestionPayload(questionResult);
+      setActivityData(activityResult || []);
     } catch (err) {
       setError(err.message || 'Could not load data');
     } finally {
@@ -51,24 +63,51 @@ export default function App() {
     setQuestionPayload(questionResult);
   }
 
+  async function refreshActivity() {
+    try {
+      const result = await api.activity();
+      setActivityData(result || []);
+    } catch (_) {}
+  }
+
   useEffect(() => {
-    loadAll();
-  }, [JSON.stringify(queryFilters)]);
+    if (!userId) return;
+    const timer = setTimeout(() => {
+      loadAll();
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [JSON.stringify(queryFilters), userId]);
 
   async function updateProgress(id, patch) {
     try {
-      await api.updateProgress(id, patch);
+      // Merge spaced-repetition date into the same patch (single API call, single activity increment)
+      const fullPatch = { ...patch };
+      if (patch.confidence === 'struggled') {
+        const d = new Date(); d.setDate(d.getDate() + 3);
+        fullPatch.nextReviewAt = d.toLocaleDateString('en-CA');
+        fullPatch.lastReviewedAt = new Date().toLocaleDateString('en-CA');
+      } else if (patch.confidence === 'medium') {
+        const d = new Date(); d.setDate(d.getDate() + 7);
+        fullPatch.nextReviewAt = d.toLocaleDateString('en-CA');
+        fullPatch.lastReviewedAt = new Date().toLocaleDateString('en-CA');
+      } else if (patch.confidence === 'easy') {
+        const d = new Date(); d.setDate(d.getDate() + 14);
+        fullPatch.nextReviewAt = d.toLocaleDateString('en-CA');
+        fullPatch.lastReviewedAt = new Date().toLocaleDateString('en-CA');
+      }
+      await api.updateProgress(id, fullPatch);
       await refreshQuestions();
+      await refreshActivity();
     } catch (err) {
       setToast(err.message || 'Unable to update progress');
     }
   }
 
-  async function resetProgress() {
-    const ok = window.confirm('Reset all progress, notes, favorites, and review dates?');
-    if (!ok) return;
+  async function performReset() {
+    setShowResetModal(false);
     await api.resetProgress();
     await refreshQuestions();
+    await refreshActivity();
     setToast('Progress reset');
   }
 
@@ -78,33 +117,92 @@ export default function App() {
     setToast('Progress backup imported');
   }
 
+  async function openQuestion(question) {
+    setSelectedQuestion(question);
+  }
+
   const stats = questionPayload?.stats;
   const questions = questionPayload?.items || [];
   const pagination = questionPayload?.pagination;
   const viewFilters = filters;
 
+  if (!userId) {
+    return <Auth onLogin={(user) => {
+      localStorage.setItem('userId', user.id);
+      setUserId(user.id);
+    }} />;
+  }
+
   return (
     <div className="app-shell">
-      <Header activeTab={activeTab} setActiveTab={setActiveTab} filters={viewFilters} onReset={resetProgress} onImport={importProgress} />
+      <Header 
+        activeTab={activeTab} 
+        setActiveTab={setActiveTab} 
+        filters={viewFilters} 
+        onReset={() => setShowResetModal(true)} 
+        onImport={importProgress} 
+        onLogout={() => {
+          localStorage.removeItem('userId');
+          setUserId(null);
+        }}
+      />
+
+      {/* Reset Confirmation Modal */}
+      {showResetModal && (
+        <div className="modal-overlay">
+          <div className="modal-content panel">
+            <h3 style={{ margin: '0 0 12px 0', fontSize: '20px' }}>Reset all progress?</h3>
+            <p style={{ color: 'var(--muted)', margin: '0 0 24px 0', lineHeight: '1.5' }}>
+              This will permanently delete all your progress, notes, favorites, and review dates. This action cannot be undone.
+            </p>
+            <div className="modal-actions" style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
+              <button className="icon-button" onClick={() => setShowResetModal(false)}>Cancel</button>
+              <button className="icon-button danger" onClick={performReset}>Yes, Reset</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Question Detail Modal */}
+      {selectedQuestion && (
+        <QuestionDetailModal
+          question={selectedQuestion}
+          onClose={() => setSelectedQuestion(null)}
+          onSave={updateProgress}
+        />
+      )}
+
       {toast && <button className="toast" onClick={() => setToast('')}>{toast}</button>}
       {error && <div className="error-box">{error}</div>}
       {loading && !questionPayload ? <div className="loading">Loading tracker...</div> : (
         <main>
-          {activeTab === 'dashboard' && <Dashboard stats={stats} meta={meta} />}
+          {activeTab === 'dashboard' && (
+            <Dashboard
+              stats={stats}
+              meta={meta}
+              activityData={activityData}
+              setActiveTab={setActiveTab}
+              setFilters={setFilters}
+            />
+          )}
+          
           {activeTab === 'questions' && (
             <>
               <Filters meta={meta} filters={filters} setFilters={setFilters} onClear={() => setFilters(defaultFilters)} />
               <QuestionTable
                 questions={questions}
                 onUpdateProgress={updateProgress}
+                onOpenQuestion={openQuestion}
                 pagination={pagination}
                 setFilters={setFilters}
               />
             </>
           )}
+          
           {activeTab === 'companies' && (
             <GroupedViews title="Company progress" rows={stats?.companies || []} filterKey="company" setFilters={setFilters} setActiveTab={setActiveTab} />
           )}
+          
           {activeTab === 'topics' && (
             <GroupedViews title="Topic progress" rows={stats?.topics || []} filterKey="topic" setFilters={setFilters} setActiveTab={setActiveTab} />
           )}
