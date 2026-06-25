@@ -29,6 +29,9 @@ export function emptyProgressItem() {
     favorite: false,
     priority: 'medium',
     notes: '',
+    timeComplexity: '',
+    spaceComplexity: '',
+    confidence: '',
     tags: [],
     lastReviewedAt: '',
     nextReviewAt: '',
@@ -47,6 +50,12 @@ export function normalizeProgressPatch(body = {}) {
   if (body.favorite !== undefined) patch.favorite = Boolean(body.favorite);
   if (body.priority !== undefined) patch.priority = allowedPriorities.has(body.priority) ? body.priority : 'medium';
   if (body.notes !== undefined) patch.notes = String(body.notes || '').slice(0, 5000);
+  if (body.timeComplexity !== undefined) patch.timeComplexity = String(body.timeComplexity).slice(0, 50);
+  if (body.spaceComplexity !== undefined) patch.spaceComplexity = String(body.spaceComplexity).slice(0, 50);
+  if (body.confidence !== undefined) {
+    const allowedConfidences = new Set(['', 'easy', 'medium', 'struggled']);
+    patch.confidence = allowedConfidences.has(body.confidence) ? body.confidence : '';
+  }
   if (body.lastReviewedAt !== undefined) patch.lastReviewedAt = String(body.lastReviewedAt || '');
   if (body.nextReviewAt !== undefined) patch.nextReviewAt = String(body.nextReviewAt || '');
   if (body.tags !== undefined) {
@@ -71,12 +80,14 @@ function collection() {
  * Load all progress documents from MongoDB.
  * Returns the same shape the app expects: { version, updatedAt, items: { "id": {...} } }
  */
-export async function loadProgress() {
-  const docs = await collection().find({}).toArray();
+export async function loadProgress(userId) {
+  if (!userId) return { version: 1, updatedAt: new Date().toISOString(), items: {} };
+  const docs = await collection().find({ userId: String(userId) }).toArray();
   const items = {};
   for (const doc of docs) {
-    const { _id, ...fields } = doc;
-    items[String(_id)] = fields;
+    const qId = doc.questionId || doc._id;
+    const { _id, userId: _u, questionId: _q, ...fields } = doc;
+    items[String(qId)] = fields;
   }
   return { version: 1, updatedAt: new Date().toISOString(), items };
 }
@@ -84,10 +95,20 @@ export async function loadProgress() {
 /**
  * Save a single question's progress item to MongoDB (upsert by questionId).
  */
-export async function saveProgressItem(questionId, item) {
+export async function saveProgressItem(userId, questionId, item) {
+  if (!userId) throw new Error('userId is required');
   const { _id, ...fields } = item;
+
+  // Track daily activity — use local date (not UTC) to avoid day-boundary issues
+  const today = new Date().toLocaleDateString('en-CA'); // gives YYYY-MM-DD in local timezone
+  await getDb().collection('activity').updateOne(
+    { userId: String(userId), date: today },
+    { $inc: { count: 1 } },
+    { upsert: true }
+  );
+
   await collection().updateOne(
-    { _id: String(questionId) },
+    { userId: String(userId), questionId: Number(questionId) },
     { $set: fields },
     { upsert: true }
   );
@@ -97,13 +118,14 @@ export async function saveProgressItem(questionId, item) {
  * Save an entire progress object { items: { id: {...} } } by upserting all items.
  * Used by import and reset flows.
  */
-export async function saveProgress(progress) {
+export async function saveProgress(userId, progress) {
+  if (!userId) throw new Error('userId is required');
   const col = collection();
   const entries = Object.entries(progress.items || {});
   if (entries.length > 0) {
     const ops = entries.map(([id, item]) => ({
       updateOne: {
-        filter: { _id: String(id) },
+        filter: { userId: String(userId), questionId: Number(id) },
         update: { $set: { ...item } },
         upsert: true
       }
@@ -116,7 +138,17 @@ export async function saveProgress(progress) {
 /**
  * Delete all progress documents — full reset.
  */
-export async function resetProgress() {
-  await collection().deleteMany({});
+export async function resetProgress(userId) {
+  if (!userId) throw new Error('userId is required');
+  await collection().deleteMany({ userId: String(userId) });
+  await getDb().collection('activity').deleteMany({ userId: String(userId) });
   return { version: 1, updatedAt: new Date().toISOString(), items: {} };
+}
+
+/**
+ * Fetch daily activity logs for the consistency graph
+ */
+export async function getActivity(userId) {
+  if (!userId) return [];
+  return await getDb().collection('activity').find({ userId: String(userId) }).sort({ date: 1 }).toArray();
 }

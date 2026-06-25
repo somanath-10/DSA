@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
+import compression from 'compression';
 import { connectDb } from './db.js';
 import {
   loadQuestions,
@@ -13,8 +14,10 @@ import {
   resetProgress,
   normalizeProgressPatch,
   emptyProgressItem,
-  mergeQuestionProgress
+  mergeQuestionProgress,
+  getActivity
 } from './store.js';
+import { login, signup } from './auth.js';
 import { applyQuestionFilters, sortQuestions, paginate, toCsv } from './query.js';
 
 const app = express();
@@ -27,25 +30,45 @@ const allowedOrigins = corsOriginEnv.split(',').map(o => o.trim()).filter(Boolea
 app.use(helmet({ crossOriginResourcePolicy: false }));
 app.use(cors({
   origin: function (origin, callback) {
-    // If no origin (like mobile apps, curl, postman, direct server to server), allow it
     if (!origin) return callback(null, true);
-    
-    // Check if the current origin matches any of the allowed origins or wildcard
     if (allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
       return callback(null, true);
     }
-    
-    // Fallback block allowing localhost defaults if it fails
     if (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:')) {
       return callback(null, true);
     }
-    
     callback(new Error(`Origin ${origin} not allowed by CORS`));
   },
   credentials: true
 }));
 app.use(express.json({ limit: '5mb' }));
 app.use(morgan('dev'));
+app.use(compression());
+
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    const user = await login(email, password);
+    res.json(user);
+  } catch (err) {
+    res.status(401).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/signup', async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    const user = await signup(email, password);
+    res.json(user);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.use((req, res, next) => {
+  req.userId = req.headers['x-user-id'];
+  next();
+});
 
 const questions = await loadQuestions();
 const metadata = await loadMetadata();
@@ -59,7 +82,7 @@ function buildStats(rows) {
   const difficulty = {};
   const companyMap = new Map();
   const topicMap = new Map();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date().toLocaleDateString('en-CA'); // local YYYY-MM-DD
   let favorites = 0;
   let dueForReview = 0;
 
@@ -141,7 +164,7 @@ app.get('/api/meta', async (_req, res) => {
 });
 
 app.get('/api/questions', async (req, res) => {
-  const progress = await loadProgress();
+  const progress = await loadProgress(req.userId);
   const merged = withProgress(progress.items);
   const filtered = applyQuestionFilters(merged, req.query);
   const sorted = sortQuestions(filtered, req.query.sort || 'title', req.query.direction || 'asc');
@@ -150,57 +173,65 @@ app.get('/api/questions', async (req, res) => {
 });
 
 app.get('/api/questions/:id', async (req, res) => {
-  const progress = await loadProgress();
+  const progress = await loadProgress(req.userId);
   const question = questions.find((q) => q.id === Number(req.params.id));
   if (!question) return res.status(404).json({ error: 'Question not found' });
   res.json(mergeQuestionProgress(question, progress.items));
 });
 
 app.get('/api/stats', async (req, res) => {
-  const progress = await loadProgress();
+  const progress = await loadProgress(req.userId);
   const merged = withProgress(progress.items);
   const filtered = applyQuestionFilters(merged, req.query);
   res.json(buildStats(filtered));
 });
 
-app.get('/api/progress', async (_req, res) => {
-  const progress = await loadProgress();
+app.get('/api/progress', async (req, res) => {
+  const progress = await loadProgress(req.userId);
   res.json(progress);
+});
+
+app.get('/api/activity', async (req, res) => {
+  const activity = await getActivity(req.userId);
+  res.json(activity);
 });
 
 app.put('/api/progress/:id', async (req, res) => {
   const id = Number(req.params.id);
   if (!questions.some((q) => q.id === id)) return res.status(404).json({ error: 'Question not found' });
-  const progress = await loadProgress();
+  if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
+  const progress = await loadProgress(req.userId);
   const existing = progress.items[String(id)] || emptyProgressItem();
   const patch = normalizeProgressPatch(req.body);
   const next = { ...existing, ...patch, updatedAt: new Date().toISOString() };
-  await saveProgressItem(id, next);
+  await saveProgressItem(req.userId, id, next);
   res.json({ id, progress: next });
 });
 
 app.post('/api/progress/bulk', async (req, res) => {
+  if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
   const ids = Array.isArray(req.body.ids) ? req.body.ids.map(Number).filter(Boolean) : [];
   const patch = normalizeProgressPatch(req.body.patch || {});
   const validIds = new Set(questions.map((q) => q.id));
-  const progress = await loadProgress();
+  const progress = await loadProgress(req.userId);
   const batchItems = {};
   for (const id of ids) {
     if (!validIds.has(id)) continue;
     const existing = progress.items[String(id)] || emptyProgressItem();
     batchItems[String(id)] = { ...existing, ...patch, updatedAt: new Date().toISOString() };
   }
-  await saveProgress({ items: batchItems });
+  await saveProgress(req.userId, { items: batchItems });
   res.json({ updated: Object.keys(batchItems).length });
 });
 
-app.post('/api/progress/reset', async (_req, res) => {
-  const progress = await resetProgress();
+app.post('/api/progress/reset', async (req, res) => {
+  if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
+  const progress = await resetProgress(req.userId);
   res.json(progress);
 });
 
 app.get('/api/export/progress.csv', async (req, res) => {
-  const progress = await loadProgress();
+  const progress = await loadProgress(req.userId);
   const merged = withProgress(progress.items);
   const filtered = applyQuestionFilters(merged, req.query);
   const csv = toCsv(sortQuestions(filtered, req.query.sort || 'title', req.query.direction || 'asc'));
@@ -209,13 +240,14 @@ app.get('/api/export/progress.csv', async (req, res) => {
   res.send(csv);
 });
 
-app.get('/api/export/progress.json', async (_req, res) => {
-  const progress = await loadProgress();
+app.get('/api/export/progress.json', async (req, res) => {
+  const progress = await loadProgress(req.userId);
   res.setHeader('Content-Disposition', 'attachment; filename="dsa-progress-backup.json"');
   res.json(progress);
 });
 
 app.post('/api/import/progress', async (req, res) => {
+  if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
   if (!req.body || !req.body.items || typeof req.body.items !== 'object') {
     return res.status(400).json({ error: 'Expected a JSON backup with an items object.' });
   }
@@ -225,7 +257,7 @@ app.post('/api/import/progress', async (req, res) => {
     if (!validIds.has(String(id))) continue;
     imported.items[String(id)] = { ...emptyProgressItem(), ...normalizeProgressPatch(item), updatedAt: item.updatedAt || new Date().toISOString() };
   }
-  await saveProgress(imported);
+  await saveProgress(req.userId, imported);
   res.json({ imported: Object.keys(imported.items).length });
 });
 

@@ -15,6 +15,11 @@ export async function connectDb() {
   client = new MongoClient(uri, { serverSelectionTimeoutMS: 8000 });
   await client.connect();
   db = client.db(dbName);
+  
+  // Create indexes for optimal performance
+  await db.collection('users').createIndex({ email: 1 }, { unique: true });
+  await db.collection('progress').createIndex({ userId: 1, questionId: 1 }, { unique: true });
+
   console.log(`Connected to MongoDB: ${dbName}`);
   return db;
 }
