@@ -1,5 +1,4 @@
 import { useState, useMemo } from 'react';
-import { ProgressBar } from './ProgressBar';
 
 export function GroupedViews({ title, rows, filterKey, setFilters, setActiveTab }) {
   const [search, setSearch] = useState('');
@@ -54,22 +53,21 @@ export function GroupedViews({ title, rows, filterKey, setFilters, setActiveTab 
           </select>
         </div>
       </div>
-      <div className="group-grid">
+      <div className="group-list">
         {filteredRows.length > 0 ? filteredRows.map((row) => (
           <button
-            className="group-card"
+            className="group-row"
             key={row.name}
             onClick={() => {
               setFilters((prev) => ({ ...prev, [filterKey]: row.name, page: 1 }));
               setActiveTab('questions');
             }}
           >
-            <span>{row.name}</span>
-            <strong>{row.solved}/{row.total}</strong>
-            <ProgressBar value={row.completionPercent} />
+            <span className="group-row-name" style={{ textAlign: 'left' }}>{row.name}</span>
+            <strong className="group-row-count" style={{ flexShrink: 0, minWidth: '70px', textAlign: 'center' }}>{row.solved}/{row.total}</strong>
           </button>
         )) : (
-          <div style={{ color: 'var(--muted)', padding: '20px 0', gridColumn: '1 / -1' }}>No {filterKey}s found.</div>
+          <div style={{ color: 'var(--muted)', padding: '20px 0', textAlign: 'center' }}>No {filterKey}s found.</div>
         )}
       </div>
     </section>
