@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from './utils/api';
+import { getLocalISODate } from './utils/constants';
 import { Header } from './components/Header';
 import { Dashboard } from './components/Dashboard';
 import { Filters } from './components/Filters';
@@ -84,16 +85,16 @@ export default function App() {
       const fullPatch = { ...patch };
       if (patch.confidence === 'struggled') {
         const d = new Date(); d.setDate(d.getDate() + 3);
-        fullPatch.nextReviewAt = d.toLocaleDateString('en-CA');
-        fullPatch.lastReviewedAt = new Date().toLocaleDateString('en-CA');
+        fullPatch.nextReviewAt = getLocalISODate(d);
+        fullPatch.lastReviewedAt = getLocalISODate(new Date());
       } else if (patch.confidence === 'medium') {
         const d = new Date(); d.setDate(d.getDate() + 7);
-        fullPatch.nextReviewAt = d.toLocaleDateString('en-CA');
-        fullPatch.lastReviewedAt = new Date().toLocaleDateString('en-CA');
+        fullPatch.nextReviewAt = getLocalISODate(d);
+        fullPatch.lastReviewedAt = getLocalISODate(new Date());
       } else if (patch.confidence === 'easy') {
         const d = new Date(); d.setDate(d.getDate() + 14);
-        fullPatch.nextReviewAt = d.toLocaleDateString('en-CA');
-        fullPatch.lastReviewedAt = new Date().toLocaleDateString('en-CA');
+        fullPatch.nextReviewAt = getLocalISODate(d);
+        fullPatch.lastReviewedAt = getLocalISODate(new Date());
       }
       await api.updateProgress(id, fullPatch);
       await refreshQuestions();

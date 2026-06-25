@@ -22,5 +22,11 @@ export function percent(value, total) {
 }
 
 export function today() {
-  return new Date().toISOString().slice(0, 10);
+  return getLocalISODate(new Date());
+}
+
+export function getLocalISODate(date = new Date()) {
+  const offset = date.getTimezoneOffset();
+  const adjusted = new Date(date.getTime() - offset * 60000);
+  return adjusted.toISOString().split('T')[0];
 }

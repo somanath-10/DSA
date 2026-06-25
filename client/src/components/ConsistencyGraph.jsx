@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { getLocalISODate } from '../utils/constants';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAY_LABELS = ['', 'Mon', '', 'Wed', '', 'Fri', ''];
@@ -31,11 +32,11 @@ function buildWeeks(activityData) {
   while (cursor <= today) {
     const week = [];
     for (let d = 0; d < 7; d++) {
-      const iso = cursor.toLocaleDateString('en-CA'); // local YYYY-MM-DD
+      const iso = getLocalISODate(cursor);
       week.push({
         date: iso,
         count: map[iso] || 0,
-        isToday: cursor.toLocaleDateString('en-CA') === today.toLocaleDateString('en-CA'),
+        isToday: iso === getLocalISODate(today),
         isFuture: cursor > today,
       });
       cursor.setDate(cursor.getDate() + 1);
@@ -50,7 +51,7 @@ function computeStreaks(activityData) {
   if (!activityData.length) return { current: 0, longest: 0, totalDays: 0 };
 
   const dateSet = new Set(activityData.map(a => a.date));
-  const todayStr = new Date().toLocaleDateString('en-CA');
+  const todayStr = getLocalISODate();
 
   // Current streak: walk backwards from today
   let current = 0;
@@ -58,7 +59,7 @@ function computeStreaks(activityData) {
   d.setHours(0, 0, 0, 0);
   // If today has no activity yet, still allow yesterday's streak
   if (!dateSet.has(todayStr)) d.setDate(d.getDate() - 1);
-  while (dateSet.has(d.toLocaleDateString('en-CA'))) {
+  while (dateSet.has(getLocalISODate(d))) {
     current++;
     d.setDate(d.getDate() - 1);
   }
