@@ -100,7 +100,8 @@ export async function saveProgressItem(userId, questionId, item) {
   const { _id, ...fields } = item;
 
   // Track daily activity — use local date (not UTC) to avoid day-boundary issues
-  const today = new Date().toLocaleDateString('en-CA'); // gives YYYY-MM-DD in local timezone
+  const offset = new Date().getTimezoneOffset();
+  const today = new Date(Date.now() - offset * 60000).toISOString().split('T')[0];
   await getDb().collection('activity').updateOne(
     { userId: String(userId), date: today },
     { $inc: { count: 1 } },

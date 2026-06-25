@@ -82,7 +82,8 @@ function buildStats(rows) {
   const difficulty = {};
   const companyMap = new Map();
   const topicMap = new Map();
-  const today = new Date().toLocaleDateString('en-CA'); // local YYYY-MM-DD
+  const offset = new Date().getTimezoneOffset();
+  const today = new Date(Date.now() - offset * 60000).toISOString().split('T')[0];
   let favorites = 0;
   let dueForReview = 0;
 
