@@ -7,7 +7,7 @@ A complete React + Node website generated from your company-wise DSA dataset.
 - **1,755 globally unique DSA questions** extracted from the provided ZIP.
 - **Node/Express backend** with REST APIs for questions, filters, analytics, progress, notes, bookmarks, CSV export, and backups.
 - **React frontend** with dashboard, search, filters, progress table, company/topic views, review queue, favorites, notes, and clickable problem links.
-- **Persistent backend progress storage** in `server/data/progress.json`.
+- **Accounts** with hashed passwords, and per-user progress stored in MongoDB.
 - No duplicate question rows in the UI data.
 
 ## Quick start
@@ -17,6 +17,10 @@ cd dsa-progress-tracker
 npm install
 npm run dev
 ```
+
+Copy `server/.env.example` to `server/.env` first, then set `MONGODB_URI` and a random `JWT_SECRET` of at least 32 characters.
+
+When upgrading a database that has plain-text passwords, run `npm run hash-passwords --workspace server` once.
 
 Then open the React app at the Vite URL shown in the terminal, usually `http://localhost:5173`.
 The backend runs on `http://localhost:4000` by default.
@@ -39,6 +43,10 @@ Then host `client/dist` on any static host and point `VITE_API_BASE_URL` to your
 
 ## Backend API highlights
 
+All routes except health, login and signup need an `Authorization: Bearer <token>` header.
+
+- `POST /api/auth/login`
+- `POST /api/auth/signup`
 - `GET /api/health`
 - `GET /api/meta`
 - `GET /api/questions`

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from './utils/api';
+import { api, session } from './utils/api';
 import { getLocalISODate } from './utils/constants';
 import { Header } from './components/Header';
 import { Dashboard } from './components/Dashboard';
@@ -24,7 +24,7 @@ const defaultFilters = {
 };
 
 export default function App() {
-  const [userId, setUserId] = useState(() => localStorage.getItem('userId'));
+  const [signedIn, setSignedIn] = useState(session.isActive);
   const [activeTab, setActiveTab] = useState('dashboard');
   const [meta, setMeta] = useState(null);
   const [filters, setFilters] = useState(defaultFilters);
@@ -72,12 +72,18 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (!userId) return;
+    const onExpired = () => setSignedIn(false);
+    window.addEventListener('session-expired', onExpired);
+    return () => window.removeEventListener('session-expired', onExpired);
+  }, []);
+
+  useEffect(() => {
+    if (!signedIn) return;
     const timer = setTimeout(() => {
       loadAll();
     }, 300);
     return () => clearTimeout(timer);
-  }, [JSON.stringify(queryFilters), userId]);
+  }, [JSON.stringify(queryFilters), signedIn]);
 
   async function updateProgress(id, patch) {
     try {
@@ -118,6 +124,14 @@ export default function App() {
     setToast('Progress backup imported');
   }
 
+  async function exportFile(download) {
+    try {
+      await download();
+    } catch (err) {
+      setToast(err.message || 'Export failed');
+    }
+  }
+
   async function openQuestion(question) {
     setSelectedQuestion(question);
   }
@@ -127,10 +141,10 @@ export default function App() {
   const pagination = questionPayload?.pagination;
   const viewFilters = filters;
 
-  if (!userId) {
+  if (!signedIn) {
     return <Auth onLogin={(user) => {
-      localStorage.setItem('userId', user.id);
-      setUserId(user.id);
+      session.start(user.token);
+      setSignedIn(true);
     }} />;
   }
 
@@ -142,9 +156,12 @@ export default function App() {
         filters={viewFilters} 
         onReset={() => setShowResetModal(true)} 
         onImport={importProgress} 
+        onExport={exportFile}
         onLogout={() => {
-          localStorage.removeItem('userId');
-          setUserId(null);
+          session.end();
+          setQuestionPayload(null);
+          setActivityData([]);
+          setSignedIn(false);
         }}
       />
 

@@ -1,7 +1,7 @@
 import { BookOpenCheck, Download, RotateCcw, Upload, LogOut } from 'lucide-react';
 import { api } from '../utils/api';
 
-export function Header({ activeTab, setActiveTab, filters, onReset, onImport, onLogout }) {
+export function Header({ activeTab, setActiveTab, filters, onReset, onImport, onExport, onLogout }) {
   const tabs = [
     ['dashboard', 'Dashboard'],
     ['questions', 'Questions'],
@@ -34,8 +34,8 @@ export function Header({ activeTab, setActiveTab, filters, onReset, onImport, on
         ))}
       </nav>
       <div className="header-actions">
-        <a className="icon-button" href={api.exportCsvUrl(filters)}><Download size={16} /> CSV</a>
-        <a className="icon-button" href={api.exportJsonUrl()}><Download size={16} /> Backup</a>
+        <button className="icon-button" onClick={() => onExport(() => api.downloadCsv(filters))}><Download size={16} /> CSV</button>
+        <button className="icon-button" onClick={() => onExport(api.downloadBackup)}><Download size={16} /> Backup</button>
         <label className="icon-button file-label"><Upload size={16} /> Import <input type="file" accept="application/json" onChange={handleImport} /></label>
         <button className="icon-button danger" onClick={onReset}><RotateCcw size={16} /> Reset</button>
         <button className="icon-button" onClick={onLogout} style={{ marginLeft: '12px' }}><LogOut size={16} /> Logout</button>

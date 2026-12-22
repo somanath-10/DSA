@@ -17,7 +17,7 @@ import {
   mergeQuestionProgress,
   getActivity
 } from './store.js';
-import { login, signup } from './auth.js';
+import { login, signup, requireAuth } from './auth.js';
 import { applyQuestionFilters, sortQuestions, paginate, toCsv } from './query.js';
 
 const app = express();
@@ -65,13 +65,15 @@ app.post('/api/auth/signup', async (req, res) => {
   }
 });
 
-app.use((req, res, next) => {
-  req.userId = req.headers['x-user-id'];
-  next();
-});
-
 const questions = await loadQuestions();
 const metadata = await loadMetadata();
+
+app.get('/api/health', async (_req, res) => {
+  res.json({ ok: true, questions: questions.length, timestamp: new Date().toISOString() });
+});
+
+// Every route below needs a signed-in user.
+app.use('/api', requireAuth);
 
 function withProgress(progressItems) {
   return questions.map((question) => mergeQuestionProgress(question, progressItems));
@@ -138,10 +140,6 @@ function buildStats(rows) {
   };
 }
 
-app.get('/api/health', async (_req, res) => {
-  res.json({ ok: true, questions: questions.length, timestamp: new Date().toISOString() });
-});
-
 app.get('/api/meta', async (_req, res) => {
   const companies = new Set();
   const topics = new Set();
@@ -200,7 +198,6 @@ app.get('/api/activity', async (req, res) => {
 app.put('/api/progress/:id', async (req, res) => {
   const id = Number(req.params.id);
   if (!questions.some((q) => q.id === id)) return res.status(404).json({ error: 'Question not found' });
-  if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
   const progress = await loadProgress(req.userId);
   const existing = progress.items[String(id)] || emptyProgressItem();
   const patch = normalizeProgressPatch(req.body);
@@ -210,7 +207,6 @@ app.put('/api/progress/:id', async (req, res) => {
 });
 
 app.post('/api/progress/bulk', async (req, res) => {
-  if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
   const ids = Array.isArray(req.body.ids) ? req.body.ids.map(Number).filter(Boolean) : [];
   const patch = normalizeProgressPatch(req.body.patch || {});
   const validIds = new Set(questions.map((q) => q.id));
@@ -226,7 +222,6 @@ app.post('/api/progress/bulk', async (req, res) => {
 });
 
 app.post('/api/progress/reset', async (req, res) => {
-  if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
   const progress = await resetProgress(req.userId);
   res.json(progress);
 });
@@ -248,7 +243,6 @@ app.get('/api/export/progress.json', async (req, res) => {
 });
 
 app.post('/api/import/progress', async (req, res) => {
-  if (!req.userId) return res.status(401).json({ error: 'Unauthorized' });
   if (!req.body || !req.body.items || typeof req.body.items !== 'object') {
     return res.status(400).json({ error: 'Expected a JSON backup with an items object.' });
   }
